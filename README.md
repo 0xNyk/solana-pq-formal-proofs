@@ -6,6 +6,7 @@ Machine-checked Lean 4 proofs for Solana post-quantum (PQ) protocol proposals ac
 - **SIMD-0781 (Section 5.1) + `0xNyk/solana-pq-pubkey-dedup`**: Slot-Scoped PQ Pubkey Deduplication
 - **SIMD-0782 + `apfitzge/agave #23`**: Q-Day Cutover and Two-Stage Recovery State Machine
 - **SIMD-0784**: 12 KiB (12,288 B) TxV1/TxV2 Transaction Size Limit
+- **SIMD-0772 (PR #772, commit `2d40958`)**: Post-Quantum Consensus Safety (Dual-Epoch 60% Quorum, Key Rotation, Gap-Filling, and Cross-Account Replay)
 
 All proofs use pure Lean 4 standard library (`leanprover/lean4:v4.36.0`, zero external dependencies, zero `sorry`, zero custom `axiom`, zero compiler warnings).
 
@@ -74,6 +75,22 @@ Formalizes exact TxV1/TxV2 header and SIMD-0759 ML-DSA-44 typed signature byte b
 - `one_mldsa44_128_accounts_bounds`: 1 ML-DSA-44 signer with 128 inline accounts (8,280 B) fails 8,192 B and fits 12,288 B.
 - `max_mldsa44_signers_under_8kib` & `max_mldsa44_signers_under_12kib`: Exact signer capacity is 2 under 8 KiB and 3 under 12 KiB.
 - `four_mldsa44_exceeds_12kib`: 4 ML-DSA-44 signers exceed 12,288 B by 2,648 B.
+
+### 5. `SolanaPQ/PQFinalitySafety.lean` (SIMD-0772 / PR #772, commit `2d40958`)
+
+Formalizes SIMD-0772's dual-epoch 60% ML-DSA-44 consensus finality safety model, key-rotation and late-proof conformance behavior, constructive counterexamples, and the 0-byte vote-account binding fix (14 theorems total, including 5 helper lemmas and 9 headline theorems):
+
+- `stakeSum_inter_ge` & `exists_honest_of_stake_gt`: Inclusion-exclusion stake accounting over finite admitted validator lists and honest-voter existence when quorum stake exceeds Byzantine stake.
+- `dual_epoch_quorum_intersection`: Any two `>= 60%` quorums intersect in at least `20%` of admitted stake.
+- `honest_voter_in_intersection`: Under strictly `< 20%` Byzantine stake, any two `>= 60%` quorums share at least one honest validator.
+- `ancestor_of_comparable_slot_le` & `eq_of_comparable_same_slot`: Monotonic slot ordering and uniqueness per slot on comparable blocks.
+- `same_epoch_safety`: Two blocks with direct PQ proofs in the same epoch lie on one chain and are equal if they share the same slot.
+- `adjacent_epoch_safety_across_key_rotation`: Direct PQ proofs in epochs `e` and `e + 1` lie on one chain via their epoch `e + 1` stake overlap, even when validators rotate ML-DSA-44 public keys between `e` and `e + 1` (commit `2d40958`).
+- `epoch_chain_induction` & `epoch_chain_all_comparable`: Contiguous direct PQ proofs across `[e1, e2]` establish ancestry and chain comparability across the entire epoch range.
+- `late_proof_gap_filling_safety`: Formalizes the epoch `10 -> 12 -> 11` late-proof conformance sequence (slots `1050 -> 1204`, rotated keys `B0 != B1`): retaining historical per-epoch key maps verifies the late epoch 11 proof and advances reportable finality to `1204`, while overwriting with a single mutable key map rejects the valid late proof and stalls finality at `1050`.
+- `single_epoch_churn_counterexample`: Constructive 100-unit witness (11 Byzantine, 40 HA, 40 HB, 9 Leaving/Joining) proving single-epoch 60% quorums allow 0 honest overlap and conflicting forks, while the dual-epoch rule rejects the leaving quorum (`51/100 < 60/100`).
+- `no_gap_bypass`: Constructive counterexample proving that skipping an intervening epoch `e + 1` allows disjoint dual-epoch 60% quorums to finalize conflicting blocks even at `0%` Byzantine stake.
+- `vote_account_binding_prevents_sig_replay`: Proves that omitting `vote_account` from the signed message `M` allows cross-account signature replay when `RegisterMlDsa44Pubkey` lacks proof-of-possession, and that binding `vote_account` into `M` (0 extra wire bytes) eliminates replay.
 
 ## License
 
