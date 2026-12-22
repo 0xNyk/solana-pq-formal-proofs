@@ -1,30 +1,49 @@
 /-
   SolanaPQ/QDayCutover.lean
   Formal verification of the SIMD-0782 Q-Day Cutover and Two-Stage Recovery State Machine
-  (aligned with apfitzge/agave PR #23 and solana-program/pq-key-registry #67/#70).
+  (snapshot model for apfitzge/agave PR #23 and solana-program/pq-key-registry #67).
 
   Safety invariants proved:
     1. No unauthorized recovery before Q-Day cutover.
     2. No Ed25519 spend after Q-Day cutover (including across arbitrary reachable paths).
     3. Recovery strictly requires a valid pre-cutover PQ registry commitment and Stage 1 proof.
-    4. PDAs are off-curve quantum-safe accounts and never undergo direct authority recovery.
+    4. The model excludes PDAs from direct authority recovery.
     5. No double-recovery or replay: once recovered, recovery can never fire again.
     6. Cutover and recovery completion are irreversible across all reachable transitions.
 -/
 
 namespace SolanaPQ.QDayCutover
 
-def treeHeight : Nat := 5
-def numLeaves : Nat := 2 ^ treeHeight
-def accountLenV1 : Nat := 114
-def accountLenV2 : Nat := 162
+/-- Both layouts use version 1. Only the current layout records an update slot.
+    This check assumes a decoded account. Historical accounts rely on the
+    snapshot provider for provenance. -/
+def fitsSnapshot (bytes : Nat) (updated : Option UInt64) (snapshot : UInt64) : Bool :=
+  match updated with
+  | none => bytes == 114
+  | some slot => bytes == 74 && decide (slot ≤ snapshot)
+
+theorem historical_layout (bytes : Nat) (snapshot : UInt64) :
+    fitsSnapshot bytes none snapshot = true ↔ bytes = 114 := by
+  simp [fitsSnapshot]
+
+theorem current_layout (bytes : Nat) (slot snapshot : UInt64) :
+    fitsSnapshot bytes (some slot) snapshot = true ↔ bytes = 74 ∧ slot ≤ snapshot := by
+  simp [fitsSnapshot]
+
+theorem snapshot_includes_boundary (slot : UInt64) :
+    fitsSnapshot 74 (some slot) slot = true := by
+  exact (current_layout _ _ _).mpr ⟨rfl, UInt64.le_refl _⟩
 
 inductive CutoverPhase where
   | preCutover
   | postCutover
   deriving Repr, DecidableEq
 
+/-- The model trusts registry metadata from the frozen lookup, outside the witness. -/
 structure WalletState where
+  snapshotSlot : UInt64
+  registryBytes : Nat
+  updatedSlot : Option UInt64
   phase : CutoverPhase
   isPda : Bool
   hasPreCutoverCommitment : Bool
@@ -62,7 +81,7 @@ def step (s : WalletState) (a : Action) : Option WalletState :=
          !s.isPda &&
          s.hasPreCutoverCommitment &&
          !s.recovered &&
-         proof.isValid then
+         (proof.isValid && fitsSnapshot s.registryBytes s.updatedSlot s.snapshotSlot) then
         some { s with recovered := true }
       else
         none
@@ -107,8 +126,30 @@ theorem recovery_requires_valid_proof (s s' : WalletState) (p : RecoveryProof)
   split at h
   · rename_i hcond
     simp only [RecoveryProof.isValid, Bool.and_eq_true] at hcond
-    exact ⟨hcond.2.1.1.1, hcond.2.1.1.2, hcond.2.1.2, hcond.2.2⟩
+    obtain ⟨⟨⟨depth, keys⟩, sig⟩, root⟩ := hcond.2.1
+    exact ⟨depth, keys, sig, root⟩
   · cases h
+
+/-- A grant requires a compatible account length and slot. The model assumes
+    prior version, owner, address and wallet checks by the snapshot reader. -/
+theorem recovery_respects_snapshot (s s' : WalletState) (p : RecoveryProof)
+    (h : step s (.recoverAuthority p) = some s') :
+    match s.updatedSlot with
+    | none => s.registryBytes = 114
+    | some slot => s.registryBytes = 74 ∧ slot ≤ s.snapshotSlot := by
+  simp only [step] at h
+  split at h
+  · rename_i hcond
+    simp only [Bool.and_eq_true] at hcond
+    have fits := hcond.2.2
+    cases hs : s.updatedSlot <;> simp [hs, fitsSnapshot] at fits <;> exact fits
+  · cases h
+
+theorem future_update_rejected (s : WalletState) (p : RecoveryProof) (slot : UInt64)
+    (recorded : s.updatedSlot = some slot) (future : s.snapshotSlot < slot) :
+    step s (.recoverAuthority p) = none := by
+  have tooLate : ¬ slot ≤ s.snapshotSlot := UInt64.not_le.mpr future
+  simp [step, fitsSnapshot, recorded, tooLate]
 
 /-- Safety 5: Off-curve PDAs never undergo direct Q-Day authority recovery. -/
 theorem recovery_rejects_pda (s : WalletState) (p : RecoveryProof)
