@@ -337,7 +337,9 @@ def overwrittenKeyMap (kB1 : Nat) (_epoch : Nat) : Nat :=
        - Retaining historical per-epoch keys verifies the late proof, proves chain
          ancestry across 10 -> 11 -> 12, and advances reportable finality from 1050 to 1204.
        - Overwriting to a single mutable key map (B1) rejects the valid late proof
-         and stalls reportable finality at 1050. -/
+         and stalls reportable finality at 1050.
+    The key results compare plain key numbers and aren't connected to the signature check
+    in `p11`. The proof doesn't show that a real late proof verifies or gets rejected. -/
 theorem late_proof_gap_filling_safety {V Block Sig : Type} [DecidableEq V]
     (dag : BlockDAG Block)
     (records : Nat -> EpochRecord V)
@@ -459,7 +461,9 @@ def forkDAG : BlockDAG ForkBlock where
     - Q2 = [byz, honestB, joining] has 60/100 in E+1 (passes single-epoch 60%).
     - Q1 and Q2 share ZERO honest validators (only the 11 Byzantine units overlap),
       allowing conflicting forks forkA and forkB without any honest validator breaking Rule 3.
-    - SIMD-0772's dual-epoch rule rejects Q1 because Q1 holds only 51/100 (< 60%) in E+1. -/
+    - SIMD-0772's dual-epoch rule rejects Q1 because Q1 holds only 51/100 (< 60%) in E+1.
+    The theorem shows that such stake numbers exist. It doesn't build the votes or show
+    that every honest validator in them follows Rule 3. -/
 theorem single_epoch_churn_counterexample :
     let Q1 : List ChurnValidator := [.byz, .honestA, .leaving]
     let Q2 : List ChurnValidator := [.byz, .honestB, .joining]
@@ -522,7 +526,9 @@ def gapRecords : Nat -> EpochRecord GapValidator
     Even with 0% Byzantine stake in every epoch and valid dual-epoch 60% quorums in
     epoch 0 (60% in epochs 0 and 1) and epoch 2 (60% in epochs 2 and 3), skipping
     epoch 1's direct PQ proof allows disjoint honest quorums to finalize conflicting
-    blocks forkA (epoch 0) and forkB (epoch 2). -/
+    blocks forkA (epoch 0) and forkB (epoch 2).
+    The theorem shows that such stake numbers exist. The votes themselves, and the epochs of
+    forkA and forkB, aren't modeled. -/
 theorem no_gap_bypass :
     let Q0 : List GapValidator := [.cohortA]
     let Q2 : List GapValidator := [.cohortB]

@@ -10,6 +10,8 @@ Machine-checked Lean 4 proofs for Solana post-quantum (PQ) protocol proposals ac
 
 All proofs use pure Lean 4 standard library (`leanprover/lean4:v4.36.0`, zero external dependencies, zero `sorry`, zero custom `axiom`, zero compiler warnings).
 
+> **What these proofs don't show (December 24, 2026).** Zero `sorry` means that each proof matches its definitions. It doesn't mean that the definitions match Solana. An audit of the statements found several descriptions below that said more than the theorems do, and this README and the comments in `PQFinalitySafety.lean` have been corrected. The SIMD-0772 module models the draft at `2d40958`. The version merged on December 23, 2026 has another vote format and prevents replay between accounts with a proof of possession and a unique key rule, not by adding the vote account to the signed message.
+
 ## Quick Verification
 
 ```bash
@@ -45,9 +47,8 @@ Formalizes the slot-scoped append-only pubkey table with `u16` index cap (65,535
 
 - `encodeSlot_roundtrip`: Exact round-trip soundness (`decodeSlot st = some xs`) for every encoded slot.
 - `encodeSlot_succeeds_of_length_le`: Completeness and round-trip for any slot with `<= 65,535` signers.
-- `encodeSlot_deterministic`: Identical entry order yields identical table and index stream.
-- `encodeSlot_length_invariants`: Preserves exact signer count and bounds unique table length.
-- `dedup_no_bloat_iff`: Exact necessary and sufficient condition for deduplication to save or match raw pubkey bytes (`total * 2 <= (total - unique) * pkSize`).
+- `encodeSlot_length_invariants`: Preserves exact signer count and bounds the table length. That the table has no duplicate keys is not proved yet.
+- `dedup_no_bloat_iff`: For a given number of unique keys, the exact condition for deduplication to save or match raw pubkey bytes (`total * 2 <= (total - unique) * pkSize`).
 - `mldsa44_dedup_saves_at_1pct_repeat`: Strict byte savings for ML-DSA-44 (1,312 B pubkey) whenever at least 1% of signers repeat.
 - `fndsa512_dedup_saves_at_1pct_repeat`: Strict byte savings for FN-DSA-512 (897 B pubkey) whenever at least 1% of signers repeat.
 
@@ -57,9 +58,9 @@ Formalizes the two-stage Q-Day cutover and authority recovery state machine (ali
 
 - `no_recovery_before_cutover`: Recovery cannot execute before Q-Day cutover.
 - `no_ed25519_spend_after_cutover`: Ed25519 spend is rejected once cutover is active.
-- `recovery_requires_precutover_commitment`: Recovery requires a valid snapshot-frozen pre-cutover registry commitment.
-- `recovery_requires_valid_proof`: Recovery requires valid Stage 1 Merkle depth, canonical key set, PQ signature, and Stage 2 root match.
-- `recovery_rejects_pda`: Off-curve PDAs are quantum-safe and never undergo direct authority recovery.
+- `recovery_requires_precutover_commitment`: The modeled transition requires the wallet's pre-cutover commitment flag.
+- `recovery_requires_valid_proof`: The modeled transition requires four flags: Merkle depth, canonical key set, PQ signature and root match. The model takes them as inputs and doesn't compute them from a key or root.
+- `recovery_rejects_pda`: The model never recovers a PDA directly.
 - `no_double_recovery` & `recovery_is_one_shot`: Recovery sets `recovered = true` and blocks all subsequent replays.
 - `cutover_is_irreversible`, `recovered_is_permanent`, `no_ed25519_spend_ever_after_cutover`: Global safety across arbitrary multi-step reachable paths.
 
@@ -78,7 +79,7 @@ Formalizes exact TxV1/TxV2 header and SIMD-0759 ML-DSA-44 typed signature byte b
 
 ### 5. `SolanaPQ/PQFinalitySafety.lean` (SIMD-0772 / PR #772, commit `2d40958`)
 
-Formalizes SIMD-0772's dual-epoch 60% ML-DSA-44 consensus finality safety model, key-rotation and late-proof conformance behavior, constructive counterexamples, and the 0-byte vote-account binding fix (14 theorems total, including 5 helper lemmas and 9 headline theorems):
+Formalizes SIMD-0772's dual-epoch 60% ML-DSA-44 consensus finality safety model, key-rotation and late-proof conformance behavior, stake-table counterexamples, and vote-account binding (14 theorems total, including 5 helper lemmas and 9 headline theorems). The safety theorems assume that a validator honest in any epoch can't be impersonated with its keys from any other epoch, so old keys must stay safe after rotation, and that honest validators don't share keys:
 
 - `stakeSum_inter_ge` & `exists_honest_of_stake_gt`: Inclusion-exclusion stake accounting over finite admitted validator lists and honest-voter existence when quorum stake exceeds Byzantine stake.
 - `dual_epoch_quorum_intersection`: Any two `>= 60%` quorums intersect in at least `20%` of admitted stake.
@@ -87,9 +88,9 @@ Formalizes SIMD-0772's dual-epoch 60% ML-DSA-44 consensus finality safety model,
 - `same_epoch_safety`: Two blocks with direct PQ proofs in the same epoch lie on one chain and are equal if they share the same slot.
 - `adjacent_epoch_safety_across_key_rotation`: Direct PQ proofs in epochs `e` and `e + 1` lie on one chain via their epoch `e + 1` stake overlap, even when validators rotate ML-DSA-44 public keys between `e` and `e + 1` (commit `2d40958`).
 - `epoch_chain_induction` & `epoch_chain_all_comparable`: Contiguous direct PQ proofs across `[e1, e2]` establish ancestry and chain comparability across the entire epoch range.
-- `late_proof_gap_filling_safety`: Formalizes the epoch `10 -> 12 -> 11` late-proof conformance sequence (slots `1050 -> 1204`, rotated keys `B0 != B1`): retaining historical per-epoch key maps verifies the late epoch 11 proof and advances reportable finality to `1204`, while overwriting with a single mutable key map rejects the valid late proof and stalls finality at `1050`.
-- `single_epoch_churn_counterexample`: Constructive 100-unit witness (11 Byzantine, 40 HA, 40 HB, 9 Leaving/Joining) proving single-epoch 60% quorums allow 0 honest overlap and conflicting forks, while the dual-epoch rule rejects the leaving quorum (`51/100 < 60/100`).
-- `no_gap_bypass`: Constructive counterexample proving that skipping an intervening epoch `e + 1` allows disjoint dual-epoch 60% quorums to finalize conflicting blocks even at `0%` Byzantine stake.
+- `late_proof_gap_filling_safety`: Given valid proofs for epochs 10, 11 and 12, the three blocks lie on one chain. The change of reportable slot from `1050` to `1204` and the effect of keeping old keys are illustrated with small definitions. They aren't derived from the proofs.
+- `single_epoch_churn_counterexample`: A 100-unit stake table (11 Byzantine, 40 HA, 40 HB, 9 Leaving/Joining) in which two single-epoch 60% quorums share no honest validator, while the dual-epoch rule rejects the leaving quorum (`51/100 < 60/100`).
+- `no_gap_bypass`: Stake tables in which two dual-epoch 60% quorums on either side of a skipped epoch share no validator, even at `0%` Byzantine stake. It doesn't construct the votes or two conflicting finality proofs.
 - `vote_account_binding_prevents_sig_replay`: Proves that omitting `vote_account` from the signed message `M` allows cross-account signature replay when `RegisterMlDsa44Pubkey` lacks proof-of-possession, and that binding `vote_account` into `M` (0 extra wire bytes) eliminates replay.
 
 ## License
