@@ -54,7 +54,10 @@ Formalizes the slot-scoped append-only pubkey table with `u16` index cap (65,535
 
 ### 3. `SolanaPQ/QDayCutover.lean` (SIMD-0782 / `agave #23`)
 
-Formalizes the two-stage Q-Day cutover and authority recovery state machine (aligned with `pq-key-registry #67/#70`):
+The model follows [Agave prototype #23](https://github.com/apfitzge/agave/pull/23) and the [merged registry layout](https://github.com/solana-program/pq-key-registry/blob/c9fedb9979a0d928b78c2cc9db03fadb90734958/interface/src/state.rs#L8-L26). It assumes the validator supplies a frozen account and a trusted snapshot slot. The proof checks length and slot compatibility on decoded fields. It assumes the version, owner, address and wallet checks passed. Snapshot selection, byte decoding and enforcement in a running validator remain outside the proof.
+
+- `recovery_respects_snapshot` covers both version 1 layouts. Current 74-byte records require an update slot at or before the snapshot. Historical 114-byte records lack an update slot and depend on the snapshot provider for provenance.
+- `future_update_rejected` rules out a grant for a later update. `snapshot_includes_boundary` proves that an update at the snapshot slot passes the slot check.
 
 - `no_recovery_before_cutover`: Recovery cannot execute before Q-Day cutover.
 - `no_ed25519_spend_after_cutover`: Ed25519 spend is rejected once cutover is active.
